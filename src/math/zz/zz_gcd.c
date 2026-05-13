@@ -513,119 +513,119 @@ void zzExGCD(
     wwShHi(d, minLen, k); 
 }
 
-// #define zzExGCD_local(n, m)\
-// /* aa */	O_OF_W(n),\
-// /* bb */	O_OF_W(m),\
-// /* u */		O_OF_W(n),\
-// /* v */		O_OF_W(m),\
-// /* da1 */	O_OF_W(m),\
-// /* db1 */	O_OF_W(n)
+#define zzExGCD_local(n, m)\
+/* aa */	O_OF_W(n),\
+/* bb */	O_OF_W(m),\
+/* u */		O_OF_W(n),\
+/* v */		O_OF_W(m),\
+/* da1 */	O_OF_W(m),\
+/* db1 */	O_OF_W(n)
 
-// void zzExGCD(word d[], word da[], word db[], const word a[], size_t n,
-// 	const word b[], size_t m, void* stack)
-// {
-// 	register size_t s;
-// 	register size_t nu;
-// 	register size_t mv;
-// 	word* aa;			/* [n] */
-// 	word* bb;			/* [m] */
-// 	word* u;			/* [n] */
-// 	word* v;			/* [m] */
-// 	word* da1;			/* [m] */
-// 	word* db1;			/* [n] */
-// 	// pre
-// 	ASSERT(wwIsDisjoint3(da, m, db, n, d, MIN2(n, m)));
-// 	ASSERT(wwIsDisjoint2(a, n, d, MIN2(n, m)));
-// 	ASSERT(wwIsDisjoint2(b, m, d, MIN2(n, m)));
-// 	ASSERT(wwIsDisjoint2(a, n, da, m));
-// 	ASSERT(wwIsDisjoint2(b, m, da, m));
-// 	ASSERT(wwIsDisjoint2(a, n, db, n));
-// 	ASSERT(wwIsDisjoint2(b, m, db, n));
-// 	ASSERT(!wwIsZero(a, n) && !wwIsZero(b, m));
-// 	// разметить стек
-// 	memSlice(stack,
-// 		zzExGCD_local(n, m), SIZE_MAX,
-// 		&aa, &bb, &u, &v, &da1, &db1);
-// 	// d <- 0, da <- 1, db <- 0, da1 <- 0, db1 <- 1
-// 	wwSetZero(d, MIN2(n, m));
-// 	wwSetW(da, m, 1);
-// 	wwSetZero(db, n);
-// 	wwSetZero(da1, m);
-// 	wwSetW(db1, n, 1);
-// 	// найти максимальное s т.ч. 2^s | a и 2^s | b
-// 	s = utilMin(2, wwLoZeroBits(a, n), wwLoZeroBits(b, m));
-// 	// aa <- a / 2^s, bb <- b / 2^s
-// 	wwCopy(aa, a, n), wwShLo(aa, n, s), n = wwWordSize(aa, n);
-// 	wwCopy(bb, b, m), wwShLo(bb, m, s), m = wwWordSize(bb, m);
-// 	// u <- aa, v <- bb
-// 	wwCopy(u, aa, n);
-// 	wwCopy(v, bb, m);
-// 	nu = n, mv = m;
-// 	// итерации
-// 	do
-// 	{
-// 		// пока u четное
-// 		for (; u[0] % 2 == 0; wwShLo(u, nu, 1))
-// 			if (da[0] % 2 == 0 && db[0] % 2 == 0)
-// 			{
-// 				// da <- da / 2, db <- db / 2
-// 				wwShLo(da, m, 1);
-// 				wwShLo(db, n, 1);
-// 			}
-// 			else
-// 			{
-// 				ASSERT((da[0] + bb[0]) % 2 == 0);
-// 				ASSERT((db[0] + aa[0]) % 2 == 0);
-// 				// da <- (da + bb) / 2, db <- (db0 + aa) / 2
-// 				wwShLoCarry(da, m, 1, zzAdd2(da, bb, m));
-// 				wwShLoCarry(db, n, 1, zzAdd2(db, aa, n));
-// 			}
-// 		// пока v четное
-// 		for (; v[0] % 2 == 0; wwShLo(v, mv, 1))
-// 			if (da1[0] % 2 == 0 && db1[0] % 2 == 0)
-// 			{
-// 				// da1 <- da1 / 2, db1 <- db1 / 2
-// 				wwShLo(da1, m, 1);
-// 				wwShLo(db1, n, 1);
-// 			}
-// 			else
-// 			{
-// 				ASSERT((da1[0] + bb[0]) % 2 == 0);
-// 				ASSERT((db1[0] + aa[0]) % 2 == 0);
-// 				// da1 <- (da1 + bb) / 2, db1 <- (db1 + aa) / 2
-// 				wwShLoCarry(da1, m, 1, zzAdd2(da1, bb, m));
-// 				wwShLoCarry(db1, n, 1, zzAdd2(db1, aa, n));
-// 			}
-// 		// нормализация
-// 		nu = wwWordSize(u, nu);
-// 		mv = wwWordSize(v, mv);
-// 		// u > v?
-// 		if (wwCmp2(u, nu, v, mv) > 0)
-// 		{
-// 			// u <- u - v
-// 			zzSubW2(u + mv, nu - mv, zzSub2(u, v, mv));
-// 			if (zzAdd2(da, da1, m) || wwCmp(da, bb, m) >= 0)
-// 				zzSub2(da, bb, m);
-// 			if (zzAdd2(db, db1, n) || wwCmp(db, aa, n) >= 0)
-// 				zzSub2(db, aa, n);
-// 		}
-// 		else
-// 		{
-// 			// v <- v - u
-// 			zzSubW2(v + nu, mv - nu, zzSub2(v, u, nu));
-// 			if (zzAdd2(da1, da, m) || wwCmp(da1, bb, m) >= 0)
-// 				zzSub2(da1, bb, m);
-// 			if (zzAdd2(db1, db, n) || wwCmp(db1, aa, n) >= 0)
-// 				zzSub2(db1, aa, n);
-// 		}
-// 	} while (!wwIsZero(v, mv));
-// 	// d <- u
-// 	wwCopy(d, u, nu);
-// 	// d <- d * 2^s
-// 	wwShHi(d, W_OF_B(wwBitSize(d, nu) + s), s);
-// 	// очистка
-// 	CLEAN3(s, nu, mv);
-// }
+void zzExGCD_new(word d[], word da[], word db[], const word a[], size_t n,
+	const word b[], size_t m, void* stack)
+{
+	register size_t s;
+	register size_t nu;
+	register size_t mv;
+	word* aa;			/* [n] */
+	word* bb;			/* [m] */
+	word* u;			/* [n] */
+	word* v;			/* [m] */
+	word* da1;			/* [m] */
+	word* db1;			/* [n] */
+	// pre
+	ASSERT(wwIsDisjoint3(da, m, db, n, d, MIN2(n, m)));
+	ASSERT(wwIsDisjoint2(a, n, d, MIN2(n, m)));
+	ASSERT(wwIsDisjoint2(b, m, d, MIN2(n, m)));
+	ASSERT(wwIsDisjoint2(a, n, da, m));
+	ASSERT(wwIsDisjoint2(b, m, da, m));
+	ASSERT(wwIsDisjoint2(a, n, db, n));
+	ASSERT(wwIsDisjoint2(b, m, db, n));
+	ASSERT(!wwIsZero(a, n) && !wwIsZero(b, m));
+	// разметить стек
+	memSlice(stack,
+		zzExGCD_local(n, m), SIZE_MAX,
+		&aa, &bb, &u, &v, &da1, &db1);
+	// d <- 0, da <- 1, db <- 0, da1 <- 0, db1 <- 1
+	wwSetZero(d, MIN2(n, m));
+	wwSetW(da, m, 1);
+	wwSetZero(db, n);
+	wwSetZero(da1, m);
+	wwSetW(db1, n, 1);
+	// найти максимальное s т.ч. 2^s | a и 2^s | b
+	s = utilMin(2, wwLoZeroBits(a, n), wwLoZeroBits(b, m));
+	// aa <- a / 2^s, bb <- b / 2^s
+	wwCopy(aa, a, n), wwShLo(aa, n, s), n = wwWordSize(aa, n);
+	wwCopy(bb, b, m), wwShLo(bb, m, s), m = wwWordSize(bb, m);
+	// u <- aa, v <- bb
+	wwCopy(u, aa, n);
+	wwCopy(v, bb, m);
+	nu = n, mv = m;
+	// итерации
+	do
+	{
+		// пока u четное
+		for (; u[0] % 2 == 0; wwShLo(u, nu, 1))
+			if (da[0] % 2 == 0 && db[0] % 2 == 0)
+			{
+				// da <- da / 2, db <- db / 2
+				wwShLo(da, m, 1);
+				wwShLo(db, n, 1);
+			}
+			else
+			{
+				ASSERT((da[0] + bb[0]) % 2 == 0);
+				ASSERT((db[0] + aa[0]) % 2 == 0);
+				// da <- (da + bb) / 2, db <- (db0 + aa) / 2
+				wwShLoCarry(da, m, 1, zzAdd2(da, bb, m));
+				wwShLoCarry(db, n, 1, zzAdd2(db, aa, n));
+			}
+		// пока v четное
+		for (; v[0] % 2 == 0; wwShLo(v, mv, 1))
+			if (da1[0] % 2 == 0 && db1[0] % 2 == 0)
+			{
+				// da1 <- da1 / 2, db1 <- db1 / 2
+				wwShLo(da1, m, 1);
+				wwShLo(db1, n, 1);
+			}
+			else
+			{
+				ASSERT((da1[0] + bb[0]) % 2 == 0);
+				ASSERT((db1[0] + aa[0]) % 2 == 0);
+				// da1 <- (da1 + bb) / 2, db1 <- (db1 + aa) / 2
+				wwShLoCarry(da1, m, 1, zzAdd2(da1, bb, m));
+				wwShLoCarry(db1, n, 1, zzAdd2(db1, aa, n));
+			}
+		// нормализация
+		nu = wwWordSize(u, nu);
+		mv = wwWordSize(v, mv);
+		// u > v?
+		if (wwCmp2(u, nu, v, mv) > 0)
+		{
+			// u <- u - v
+			zzSubW2(u + mv, nu - mv, zzSub2(u, v, mv));
+			if (zzAdd2(da, da1, m) || wwCmp(da, bb, m) >= 0)
+				zzSub2(da, bb, m);
+			if (zzAdd2(db, db1, n) || wwCmp(db, aa, n) >= 0)
+				zzSub2(db, aa, n);
+		}
+		else
+		{
+			// v <- v - u
+			zzSubW2(v + nu, mv - nu, zzSub2(v, u, nu));
+			if (zzAdd2(da1, da, m) || wwCmp(da1, bb, m) >= 0)
+				zzSub2(da1, bb, m);
+			if (zzAdd2(db1, db, n) || wwCmp(db1, aa, n) >= 0)
+				zzSub2(db1, aa, n);
+		}
+	} while (!wwIsZero(v, mv));
+	// d <- u
+	wwCopy(d, u, nu);
+	// d <- d * 2^s
+	wwShHi(d, W_OF_B(wwBitSize(d, nu) + s), s);
+	// очистка
+	CLEAN3(s, nu, mv);
+}
 
 size_t zzExGCD_deep(size_t n, size_t m)
 {
