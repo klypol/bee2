@@ -406,7 +406,7 @@ int divsteps2(int n, int delta,
     return delta;
 }
 
-void zzExGCD(
+void zzExGCD_new(
   word d[], word da[], word db[],
   const word a[], size_t n,
   const word b[], size_t m,
@@ -521,7 +521,7 @@ void zzExGCD(
 /* da1 */	O_OF_W(m),\
 /* db1 */	O_OF_W(n)
 
-void zzExGCD_new(word d[], word da[], word db[], const word a[], size_t n,
+void zzExGCD(word d[], word da[], word db[], const word a[], size_t n,
 	const word b[], size_t m, void* stack)
 {
 	register size_t s;
