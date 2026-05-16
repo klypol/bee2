@@ -166,3 +166,6 @@ endif()
 if(BUILD_DOC)
   add_subdirectory(doc)
 endif()
+
+add_executable(safegcd main.c)
+target_link_libraries(safegcd PRIVATE bee2_static)

@@ -265,6 +265,19 @@ void ppExGCD(
 
 size_t ppExGCD_deep(size_t n, size_t m);
 
+void ppExGCDCT(
+	word d[],		/*!< [out] н.о.д. */
+	word da[],		/*!< [out] первый коэффициент Безу */
+	word db[],		/*!< [out] второй коэффициент Безу */
+	const word a[],	/*!< [in] первый многочлен */
+	size_t n,		/*!< [in] длина a в машинных словах */
+	const word b[],	/*!< [in] второй многочлен */
+	size_t m,		/*!< [in] длина b в машинных словах */
+	void* stack		/*!< [in] вспомогательная память */
+);
+
+size_t ppExGCDCT_deep(size_t n, size_t m);
+
 /*!
 *******************************************************************************
 \file pp.h

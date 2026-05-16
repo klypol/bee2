@@ -628,6 +628,19 @@ void zzExGCD(
 	void* stack			/*!< [in] вспомогательная память */
 );
 
+void zzExGCDCT(
+  word d[],      /*!< [out] н.о.д. */
+  word da[],      /*!< [out] первый коэффициент Безу */
+  word db[],      /*!< [out] второй коэффициент Безу */
+  const word a[],    /*!< [in] первое число */
+  size_t n,      /*!< [in] длина a в машинных словах */
+  const word b[],    /*!< [in] второе число */
+  size_t m,      /*!< [in] длина b в машинных словах */
+  void* stack      /*!< [in] вспомогательная память */
+);
+
+size_t zzExGCDCT_deep(size_t n, size_t m);
+
 size_t zzExGCD_deep(size_t n, size_t m);
 
 /*

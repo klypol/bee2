@@ -81,6 +81,7 @@ extern bool_t priTest();
 extern bool_t ecTest();
 extern bool_t ecpTest();
 extern bool_t ecpBench();
+extern bool_t ppBench();
 
 static int testMath()
 {
@@ -94,6 +95,7 @@ static int testMath()
 	printf("ecTest: %s\n", (code = ecTest()) ? "OK" : "Err"), ret |= !code;
 	printf("ecpTest: %s\n", (code = ecpTest()) ? "OK" : "Err"), ret |= !code;
 	code = ecpBench(), ret |= !code;
+	code = ppBench(), ret |= !code;
 	return ret;
 }
 

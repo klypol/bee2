@@ -296,32 +296,42 @@ void wwShLoArithCT(word* num, size_t n, size_t shift) {
     // Создаем главную маску: 0xFFF...F если отрицательное, иначе 0x000...0
     sign_ext_mask = (word)(0 - sign_bit); 
     
-    // 2. Вызываем базовый сдвиг
+    // 2. Вызываем твой базовый сдвиг
     // Если shift == 0, функция wwShLo просто ничего не сделает
     wwShLo(num, n, shift);
     
     // 3. Вычисляем границы
     words_shifted = shift / B_PER_W;
     bits_shifted = shift % B_PER_W;
-
-    has_bits = (bits_shifted != 0);
     
+    // --- Магия для предотвращения UB (Undefined Behavior) ---
+    // Сдвиг на B_PER_W бит в C вызывает UB. Если bits_shifted == 0, 
+    // маска (~0 << B_PER_W) сломает программу. Делаем это безопасно:
+    has_bits = (bits_shifted != 0); // 1 если есть остаток, 0 если нет
+    
+    // Если bits_shifted == 0, принудительно делаем сдвиг на 1 (результат потом занулим)
     safe_bits = bits_shifted + (1 - has_bits); 
     
+    // Формируем маску для старших битов частично сдвинутого слова
     partial_mask = (~(word)0) << (B_PER_W - safe_bits);
-    partial_mask &= (word)(0 - has_bits);
+    partial_mask &= (word)(0 - has_bits); // Жестко зануляем маску, если остатка не было
     
     // 4. Единый цикл без ветвлений (проходим по всему массиву с конца)
     for (size_t i = 0; i < n; i++) {
+        // Вычисляем флаги (1 или 0) для текущего слова
         word is_fully = (i < words_shifted);
         word is_partial = (i == words_shifted);
         
+        // Превращаем флаги в маски (0xFFF...F или 0x000...0)
         word fully_mask = (word)(0 - is_fully);
         word partial_flag_mask = (word)(0 - is_partial);
         
+        // Комбинируем маски с нашей главной знаковой маской
         word apply_full = fully_mask & sign_ext_mask;
         word apply_partial = partial_flag_mask & sign_ext_mask & partial_mask;
         
+        // Безусловно накладываем биты.
+        // Если число положительное (sign_ext_mask == 0), мы просто делаем: num |= 0
         num[n - 1 - i] |= (apply_full | apply_partial);
     }
 }
@@ -364,7 +374,7 @@ int divsteps2(int n, int delta,
         size_t mask = (size_t)(0 - do_swap); 
 
         // 2. Условное изменение delta: delta = -delta
-        // (x ^ -1) + 1 = -x. 
+        // Трюк дополнительного кода: (x ^ -1) + 1 = -x. 
         // Если mask == 0, то (x ^ 0) + 0 = x.
         delta = (delta ^ (int)mask) + do_swap;
 
@@ -393,7 +403,7 @@ int divsteps2(int n, int delta,
         zzCondAddCT(q, u, work_words, g0Mask);
         zzCondAddCT(r, v, work_words, g0Mask);
         
-        // Арифметический сдвиг (деление на 2)
+        //Арифметический сдвиг (деление на 2)
         wwShLoArithCT(g, work_words, 1);
 
         // Для u и v используем базовый сдвиг влево (знак не влияет)
@@ -406,7 +416,7 @@ int divsteps2(int n, int delta,
     return delta;
 }
 
-void zzExGCD_new(
+void zzExGCDCT(
   word d[], word da[], word db[],
   const word a[], size_t n,
   const word b[], size_t m,
@@ -443,8 +453,6 @@ void zzExGCD_new(
 	size_t u_neg;
 	size_t u_neg_mask;
 
-    if (work_words < len) work_words = len;
-
     f       = (word*)stack;
     g       = f + work_words;
     fm      = g + work_words;
@@ -460,7 +468,7 @@ void zzExGCD_new(
     // 1. Сдвигаем общие нули из A и B
     k1 = wwLoZeroBits(f, work_words);
     k2 = wwLoZeroBits(g, work_words);
-    k = (k1 < k2) ? k1 : k2;
+    k = min(k1, k2);
 
     wwShLo(f, work_words, k); 
     wwShLo(g, work_words, k); 
@@ -511,6 +519,29 @@ void zzExGCD_new(
     // Возвращаем общие нули для НОД
     wwCopy(d, fm, minLen);
     wwShHi(d, minLen, k); 
+}
+
+#define zzExGCDCT_WORK_WORDS(n, m) \
+    ((iterations(max((n), (m)) * B_PER_W) - 1 + B_PER_W - 1) / B_PER_W)
+
+#define zzExGCDCT_local(workSize) \
+/* f  */  O_OF_W(workSize),\
+/* g  */  O_OF_W(workSize),\
+/* fm */  O_OF_W(workSize),\
+/* gm */  O_OF_W(workSize),\
+/* u  */  O_OF_W(workSize),\
+/* v  */  O_OF_W(workSize),\
+/* q  */  O_OF_W(workSize),\
+/* r  */  O_OF_W(workSize)
+
+size_t zzExGCDCT_deep(size_t n, size_t m)
+{
+    size_t workSize = zzExGCDCT_WORK_WORDS(n, m);
+    
+    return memSliceSize(
+        zzExGCDCT_local(workSize), 
+        SIZE_MAX
+    );
 }
 
 #define zzExGCD_local(n, m)\

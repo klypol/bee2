@@ -47,6 +47,7 @@ add_executable(testbee2
   math/word_test.c
   math/ww_test.c
   math/zz_test.c
+  math/pp_bench.c
   test.c
 )
 

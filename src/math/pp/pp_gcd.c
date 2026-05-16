@@ -12,6 +12,7 @@
 
 #include "bee2/core/util.h"
 #include "bee2/math/ww.h"
+#include "bee2/math/pp.h"
 
 /*
 *******************************************************************************
@@ -235,99 +236,247 @@ size_t ppExGCD_deep(size_t n, size_t m)
 		SIZE_MAX);
 }
 
-// Вспомогательные статические функции (Constant-Time)
-static void ppCondXor2CT(word b[], const word a[], size_t n, word mask) {
-    size_t i;
-    for (i = 0; i < n; ++i) {
+void wwCondXor2CT(word b[], word a[], size_t n, size_t mask) {
+    for (size_t i = 0; i < n; ++i) {
         b[i] ^= (a[i] & mask);
     }
 }
 
-static void ppCondSwapCT(word a[], word b[], size_t n, word mask) {
-    size_t i;
-    for (i = 0; i < n; ++i) {
+void wwCondSwapCT(word a[], word b[], size_t n, word mask) {
+    for (size_t i = 0; i < n; ++i) {
         word t = (a[i] ^ b[i]) & mask;
         a[i] ^= t;
         b[i] ^= t;
     }
 }
 
-// Реверс бит в слове (адаптировано под Bee2)
-static word wRev(word x) {
-#if (B_PER_W == 64)
+size_t maxCT(size_t a, size_t b) {
+    return a ^ ((a ^ b) & ((size_t)(a > b) - 1));
+}
+
+size_t minCT(size_t a, size_t b) {
+    return a ^ ((a ^ b) & ((size_t)(a < b) - 1));
+}
+
+void ppMulWCT(word a, word b, word *res_lo, word *res_hi) {
+    word lo = 0, hi = 0;
+    word mask = (size_t)0 - (b & 1);
+    lo ^= a & mask;
+    for (int i = 1; i < B_PER_W; i++) {
+        word mask = (size_t)0 - ((b >> i) & 1);
+        lo ^= (a << i) & mask;
+        hi ^= (a >> (B_PER_W - i)) & mask;
+    }
+    *res_lo = lo;
+    *res_hi = hi;
+}
+
+// Векторное умножение полинома a[words] на полином-слово u.
+// Результат всегда занимает на 1 слово больше (words + 1).
+void ppMulWordCT(word *b, const word *a, size_t words, word u) {
+    word carry;
+    
+    wwSetZero(b, words + 1);
+    carry = 0;
+    for (size_t i = 0; i < words; i++) {
+        word lo = 0, hi = 0;
+        ppMulWCT(a[i], u, &lo, &hi);
+        b[i] ^= lo ^ carry;
+        carry = hi;
+    }
+    b[words] ^= carry;
+}
+
+int divstepsMini(int n_steps, int delta, word wordF, word wordG,
+                  word *outU, word *outV, word *outQ, word *outR) {
+    word u = 1, v = 0, q = 0, r = 1; // Единичная матрица 2x2
+    
+    for (int i = 0; i < n_steps; i++) {
+        word g0 = wordG & 1;
+        word do_swap = (delta > 0) & g0;
+        word swap_mask = (size_t)0 - do_swap;
+        word tf, tu, tv, g0_mask;
+        delta = (delta ^ (int)swap_mask) + do_swap;
+
+        // CT Swap для f и g
+        tf = wordF ^ wordG; wordF ^= tf & swap_mask; wordG ^= tf & swap_mask;
+        // CT Swap для матрицы
+        tu = u ^ q;     u ^= tu & swap_mask;   q ^= tu & swap_mask;
+        tv = v ^ r;     v ^= tv & swap_mask;   r ^= tv & swap_mask;
+
+        g0 = wordG & 1;
+        g0_mask = (word)0 - g0;
+
+        // Обновление f и g (g делится на x, поэтому сдвиг вправо)
+        wordG ^= (wordF & g0_mask);
+        wordG >>= 1;
+
+        // Обновление матрицы
+        q ^= (u & g0_mask);
+        r ^= (v & g0_mask);
+
+        // U и V умножаются на x (поэтому сдвиг влево)
+        u <<= 1;
+        v <<= 1;
+        delta++;
+    }
+    
+    *outU = u; *outV = v; *outQ = q; *outR = r;
+    return delta;
+}
+
+int divstepsx2(int n, int delta, 
+              const word* fIn, const word* gIn, 
+              word* f, word* g, 
+              word* U, word* V, word* Q, word* R, 
+              size_t workSize, size_t matrixSize, void *stack) {
+    const size_t CHUNK = B_PER_W - 1;
+    word *tempF, *tempG, *tempU, *tempV, *tempQ, *tempR, *tTmp;
+
+    wwCopy(f, fIn, workSize);
+    wwCopy(g, gIn, workSize);
+    
+    wwSetZero(U, matrixSize); U[0] = 1;
+    wwSetZero(V, matrixSize);
+    wwSetZero(Q, matrixSize);
+    wwSetZero(R, matrixSize); R[0] = 1;
+
+    // Распределяем память для промежуточных вычислений.
+    // +1 нужен, так как умножение на слово может вылезти в следующий разряд
+    tempF = (word *)stack;
+    tempG = tempF + workSize + 1;
+    tempU = tempG + workSize + 1;
+    tempV = tempU + matrixSize + 1;
+    tempQ = tempV + matrixSize + 1;
+    tempR = tempQ + matrixSize + 1;
+    tTmp = tempR + matrixSize + 1;
+
+    // Безопасный размер прыжка 
+
+    while (n > 0) {
+        int steps = minCT(CHUNK, n);
+        
+        word f0 = f[0];
+        word g0 = g[0];
+        word u, v, q, r;
+
+        // Считаем матрицу перехода в регистрах
+        delta = divstepsMini(steps, delta, f0, g0, &u, &v, &q, &r);
+
+        // Обновляем большие F и G: tempF = F*u + G*v
+        ppMulWordCT(tempF, f, workSize, u);
+        ppMulWordCT(tTmp, g, workSize, v);
+        wwXor2(tempF, tTmp, workSize);
+        
+        // tempG = F*q + G*r
+        ppMulWordCT(tempG, f, workSize, q);
+        ppMulWordCT(tTmp, g, workSize, r);
+        wwXor2(tempG, tTmp, workSize);
+
+        // Делим на x^steps (сдвиг вправо на steps бит)
+        wwShLo(tempF, workSize + 1, steps);
+        wwShLo(tempG, workSize + 1, steps);
+        
+        // Теперь отсекаем старшее слово (оно стало нулем после сдвига)
+        wwCopy(f, tempF, workSize);
+        wwCopy(g, tempG, workSize);
+
+        // newU = u*U + v*Q
+        ppMulWordCT(tempU, U, matrixSize, u);
+        ppMulWordCT(tTmp, Q, matrixSize, v);
+        wwXor2(tempU, tTmp, matrixSize);
+
+        // newV = u*V + v*R
+        ppMulWordCT(tempV, V, matrixSize, u);
+        ppMulWordCT(tTmp, R, matrixSize, v);
+        wwXor2(tempV, tTmp, matrixSize);
+
+        // newQ = q*U + r*Q
+        ppMulWordCT(tempQ, U, matrixSize, q);
+        ppMulWordCT(tTmp, Q, matrixSize, r);
+        wwXor2(tempQ, tTmp, matrixSize);
+
+        // newR = q*V + r*R
+        ppMulWordCT(tempR, V, matrixSize, q);
+        ppMulWordCT(tTmp, R, matrixSize, r);
+        wwXor2(tempR, tTmp, matrixSize);
+
+        wwCopy(U, tempU, matrixSize);
+        wwCopy(V, tempV, matrixSize);
+        wwCopy(Q, tempQ, matrixSize);
+        wwCopy(R, tempR, matrixSize);
+
+        n -= steps;
+    }
+
+    return delta;
+}
+
+// Функция переворачивает все биты в слове (пока только для x64/x32)
+word wRev(word x) {
+#if B_PER_W == 64
     x = ((x & 0x5555555555555555ULL) << 1)  | ((x & 0xAAAAAAAAAAAAAAAAULL) >> 1);
     x = ((x & 0x3333333333333333ULL) << 2)  | ((x & 0xCCCCCCCCCCCCCCCCULL) >> 2);
     x = ((x & 0x0F0F0F0F0F0F0F0FULL) << 4)  | ((x & 0xF0F0F0F0F0F0F0F0ULL) >> 4);
     x = ((x & 0x00FF00FF00FF00FFULL) << 8)  | ((x & 0xFF00FF00FF00FF00ULL) >> 8);
     x = ((x & 0x0000FFFF0000FFFFULL) << 16) | ((x & 0xFFFF0000FFFF0000ULL) >> 16);
     x = ((x & 0x00000000FFFFFFFFULL) << 32) | ((x & 0xFFFFFFFF00000000ULL) >> 32);
-#else
-    x = ((x & 0x55555555UL) << 1) | ((x & 0xAAAAAAAAUL) >> 1);
-    x = ((x & 0x33333333UL) << 2) | ((x & 0xCCCCCCCCUL) >> 2);
-    x = ((x & 0x0F0F0F0FUL) << 4) | ((x & 0xF0F0F0F0UL) >> 4);
-    x = ((x & 0x00FF00FFUL) << 8) | ((x & 0xFF00FF00UL) >> 8);
-    x = ((x & 0x0000FFFFUL) << 16) | ((x & 0xFFFF0000UL) >> 16);
+#elif B_PER_W == 32
+    x = ((x & 0x55555555U) << 1)  | ((x & 0xAAAAAAAAU) >> 1);
+    x = ((x & 0x33333333U) << 2)  | ((x & 0xCCCCCCCCU) >> 2);
+    x = ((x & 0x0F0F0F0FU) << 4)  | ((x & 0xF0F0F0F0U) >> 4);
+    x = ((x & 0x00FF00FFU) << 8)  | ((x & 0xFF00FF00U) >> 8);
+    x = ((x & 0x0000FFFFU) << 16) | ((x & 0xFFFF0000U) >> 16);
 #endif
     return x;
 }
 
-static void ppRev(word *dest, const word *src, size_t n, size_t degPlusOne, void *stack) {
-    size_t i;
-    size_t shiftAmount = n * B_PER_W - degPlusOne;
+void ppRev(word *dest, const word *src, size_t n, size_t degPlusOne, void *stack) {
+    size_t total_bits = n * B_PER_W;
+    size_t shiftAmount = total_bits - degPlusOne;
+
     word *tmp = (word *)stack;
-    for (i = 0; i < n; i++) {
+
+    for (size_t i = 0; i < n; i++) {
         tmp[i] = wRev(src[n - 1 - i]);
     }
-    wwCopy(dest, tmp, n);
+
+    for (size_t i = 0; i < n; i++) {
+        dest[i] = tmp[i];
+    }
+
     wwShLo(dest, n, shiftAmount);
 }
 
-// Основной шаг алгоритма divsteps
-static int ppDivstepsxCT(int n, int delta, word* fOut, word* gOut, 
-                        word* u, word* v, word* q, word* r, 
-                        size_t workSize, size_t matrixSize, void *stack) {
-    while (n > 0) {
-        word g0 = gOut[0] & 1;
-        word do_swap = (word)((delta > 0) & g0);
-        word mask = (word)(0 - do_swap);
-        
-        delta = (delta ^ (int)mask) + (int)do_swap;
-        ppCondSwapCT(fOut, gOut, workSize, mask);
-        ppCondSwapCT(u, q, matrixSize, mask);
-        ppCondSwapCT(v, r, matrixSize, mask);
-
-        g0 = gOut[0] & 1;
-        word f0 = fOut[0] & 1;
-        delta = 1 + delta;
-        
-        ppMulW(gOut, gOut, workSize, f0, stack);
-        ppAddMulW(gOut, fOut, workSize, g0, stack);
-        wwShLo(gOut, workSize, 1);
-
-        ppMulW(q, q, matrixSize, f0, stack);
-        ppAddMulW(q, u, matrixSize, g0, stack);
-
-        ppMulW(r, r, matrixSize, f0, stack);
-        ppAddMulW(r, v, matrixSize, g0, stack);
-
-        wwShHi(u, matrixSize, 1);
-        wwShHi(v, matrixSize, 1);
-        n -= 1;
-    }
-    return delta;
-}
-
-// Экспортируемая функция
-void ppExGCDCT_new(word d[], word da[], word db[],
-                  const word a[], size_t n,
-                  const word b[], size_t m,
-                  void* stack) {
-    size_t degA = ppDeg(a, n);
-    size_t degB = ppDeg(b, m);
-    size_t deg = (degA > degB) ? degA : degB;
-    
-    size_t workSize = ((n > m) ? n : m) + 1;
-    size_t matrixSize = W_OF_B(2 * deg) + 1;
+void ppExGCDCT(
+  word d[], word da[], word db[],
+  const word a[], size_t n,
+  const word b[], size_t m,
+  void* stack) 
+{
+    const size_t degA = ppDeg(a, n);
+    const size_t degB = ppDeg(b, m);
+    const size_t deg = maxCT(degA, degB);
+    /*
+        Не знаю, нужен он тут или нет
+        Краевой случай: если максимальная степень 0, то это просто константы (1 или 0).
+        В поле GF(2) НОД констант a и b равен (a | b).
+        if (deg == 0) {
+            wwSetZero(d, minCT(n, m));
+            wwSetZero(da, n);
+            wwSetZero(db, m);
+            if (minCT(n, m) > 0) {
+                d[0] = a[0] | b[0];
+                da[0] = a[0]; 
+                db[0] = (~a[0]) & b[0]; // Если оба 1, da=1, db=0
+            }
+            return;
+        }
+    */
+    const size_t workSize = maxCT(n, m) + 1;
+    const size_t matrixSize = W_OF_B(2 * deg) + 1;
+    const size_t daCopySize = minCT(matrixSize, m);
+    const size_t dbCopySize = minCT(matrixSize, n);
 
     word *f = (word *)stack;
     word *g = f + workSize;
@@ -337,46 +486,85 @@ void ppExGCDCT_new(word d[], word da[], word db[],
     word *v = u + matrixSize;
     word *q = v + matrixSize;
     word *r = q + matrixSize;
-    void *calcStack = r + matrixSize;
+    word *calcStack = r + matrixSize;
+
+    word needSwap, swapMask, equalDeg, equalDegMask;
+    int delta;
+    size_t k;
 
     wwSetZero(f, workSize);
     wwSetZero(g, workSize);
-    wwCopy(f, a, n);
-    wwCopy(g, b, m);
+    wwCopy(f, a, minCT(n, workSize));
+    wwCopy(g, b, minCT(m, workSize));
 
-    word swapMask = (word)(0 - (degB > degA));
-    ppCondSwapCT(f, g, workSize, swapMask);
+    // Помещаем полином с большей степенью в f
+    needSwap = (degB > degA);
+    swapMask = (size_t)0 - needSwap;
+    wwCondSwapCT(f, g, workSize, swapMask);
 
-    word equalDegMask = (word)(0 - (degA == degB));
-    ppCondXor2CT(g, f, workSize, equalDegMask);
+    /*
+        Гарантия deg{g} < deg{f}
+        Если исходные степени были равны, мы делаем g = g ^ f.
+        Старший бит гарантированно обнулится, и deg(g) станет < deg(f).
+    */
+    equalDeg = (degA == degB);
+    equalDegMask = (size_t)0 - equalDeg;
+    wwCondXor2CT(g, f, workSize, equalDegMask);
 
     ppRev(f, f, workSize, deg + 1, calcStack);
     ppRev(g, g, workSize, deg, calcStack);
 
-    wwSetZero(u, matrixSize); u[0] = 1;
-    wwSetZero(v, matrixSize);
-    wwSetZero(q, matrixSize);
-    wwSetZero(r, matrixSize); r[0] = 1;
+    //divstepx(2 * d - 1, 1, f, g)
+    delta = divstepsx2(2 * deg - 1, 1, f, g, fOut, gOut, u, v, q, r, workSize, matrixSize, calcStack);
 
-    int delta = ppDivstepsxCT(2 * (int)deg - 1, 1, f, g, u, v, q, r, workSize, matrixSize, calcStack);
+    k = delta / 2;
+    //f.reverse(delta // 2)
+    ppRev(fOut, fOut, workSize, k + 1, calcStack);
 
-    size_t k = (size_t)(delta / 2);
-    ppRev(fOut, f, workSize, k + 1, calcStack);
     ppRev(u, u, matrixSize, deg + k, calcStack);
     ppRev(v, v, matrixSize, deg + k + 1, calcStack);
 
-    ppCondXor2CT(u, v, matrixSize, equalDegMask);
-    ppCondSwapCT(u, v, matrixSize, swapMask);
+    wwCondXor2CT(u, v, matrixSize, equalDegMask);
 
-    wwCopy(d, fOut, (n < m) ? n : m);
-    wwCopy(da, u, m);
-    wwCopy(db, v, n);
+    // Если мы меняли местами a и b, коэффициенты тоже надо поменять местами
+    wwCondSwapCT(u, v, matrixSize, swapMask);
+
+    wwCopy(d, fOut, minCT(workSize, minCT(n, m)));
+
+    wwCopy(da, u, daCopySize);
+    wwCopy(db, v, dbCopySize);
 }
 
-// Определение глубины стека
-size_t ppExGCDCT_deep(size_t n, size_t m) {
-    size_t deg = (n > m ? n : m) * B_PER_W;
-    size_t workSize = (n > m ? n : m) + 1;
-    size_t matrixSize = W_OF_B(2 * deg) + 1;
-    return (4 * workSize + 4 * matrixSize + workSize) * sizeof(word) + 256;
+#define ppExGCDCT_WORK_WORDS(n, m)   (maxCT((n), (m)) + 1)
+#define ppExGCDCT_MATRIX_WORDS(n, m) (2 * maxCT((n), (m)) + 1)
+
+#define ppExGCDCT_local(workSize, matrixSize) \
+/* f    */  O_OF_W(workSize),\
+/* g    */  O_OF_W(workSize),\
+/* fOut */  O_OF_W(workSize),\
+/* gOut */  O_OF_W(workSize),\
+/* u    */  O_OF_W(matrixSize),\
+/* v    */  O_OF_W(matrixSize),\
+/* q    */  O_OF_W(matrixSize),\
+/* r    */  O_OF_W(matrixSize)
+
+#define divstepsx2_local(workSize, matrixSize) \
+/* tempF */ O_OF_W((workSize) + 1),\
+/* tempG */ O_OF_W((workSize) + 1),\
+/* tempU */ O_OF_W((matrixSize) + 1),\
+/* tempV */ O_OF_W((matrixSize) + 1),\
+/* tempQ */ O_OF_W((matrixSize) + 1),\
+/* t_R   */ O_OF_W((matrixSize) + 1),\
+/* tTmp  */ O_OF_W((matrixSize) + 1)
+
+#define ppExGCDCT_deep_list(n, m) \
+    ppExGCDCT_local(ppExGCDCT_WORK_WORDS(n, m), ppExGCDCT_MATRIX_WORDS(n, m)), \
+    divstepsx2_local(ppExGCDCT_WORK_WORDS(n, m), ppExGCDCT_MATRIX_WORDS(n, m))
+
+size_t ppExGCDCT_deep(size_t n, size_t m)
+{
+    return memSliceSize(
+        ppExGCDCT_deep_list(n, m), 
+        SIZE_MAX
+    );
 }
